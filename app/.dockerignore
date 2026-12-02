@@ -1,0 +1,13 @@
+.git
+.github
+.env
+src
+.mvn
+mvnw
+mvnw.cmd
+pom.xml
+compose.yaml
+HELP.md
+target/classes
+target/test-classes
+target/surefire-reports

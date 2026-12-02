@@ -1,40 +1,34 @@
-# PFA chez OCP Group — pipeline CI/CD Cloud & DevOps
+# Pipeline CI/CD réutilisable — démonstration PFA
 
-**L’Houcine El Assri · élève ingénieur à l’INSEA · projet de fin d’année**
+Projet de fin d'année de L'Houcine El Assri (INSEA), réalisé dans le cadre du PFA chez OCP Group. Cette version publique contient une application Java de démonstration, ses tests, le workflow réutilisable et un environnement Docker Compose local. Elle permet d'examiner et de tester concrètement la partie CI/CD sans accès à une infrastructure AWS.
 
-J’ai conçu un pipeline GitHub Actions réutilisable pour des applications Java/Maven. L’objectif est de vérifier le code et l’image avant d’envisager leur publication et leur déploiement. Ce dépôt public présente le projet, mes contributions et l’état des vérifications. Le dépôt de code et les paramètres d’infrastructure restent privés.
+## Ce que l'on peut vérifier
 
-## En bref
+- [Workflow Java/Maven réutilisable](.github/workflows/java-maven-ci.yml) : compilation, tests, recherche de secrets, construction Docker et analyse Trivy des vulnérabilités HIGH/CRITICAL.
+- [Workflow appelant](.github/workflows/ci.yml) : exécution sur chaque push et pull request de ce dépôt.
+- [Tasks API](app/src/) : application de référence et tests Java.
+- [Docker Compose](deploy/compose.yaml) : API, PostgreSQL et Nginx ; seul Nginx expose le port local 8080.
 
-| Question | Réponse |
-| --- | --- |
-| Problème | Répéter les mêmes contrôles de livraison sur plusieurs applications sans recopier toute la CI |
-| Ma contribution | Workflow réutilisable, tests, contrôles de sécurité, image Docker validée et préparation du chemin AWS |
-| Démonstration | Tasks API comme application de référence ; intégration du workflow Java dans Skill Exchange |
-| Technologies | GitHub Actions, Maven, Docker, Trivy, Terraform, AWS ECR, OIDC, Systems Manager, Linux et Bash |
+Le pipeline a également été appliqué à Skill Exchange, une seconde application Java réalisée en équipe. [Voir la fiche de contribution](https://github.com/elassri538/elassri538/blob/main/projects/skill-exchange-devops.md).
 
-## Ce que j’ai réalisé
+## Exécuter les tests
 
-1. Paramétré un workflow CI pour les projets Java/Maven.
-2. Ajouté la compilation, les tests, la détection de secrets et l’analyse de l’image Docker avec Trivy.
-3. Prévu la transmission de l’image validée aux étapes suivantes sans nouvelle construction.
-4. Préparé la configuration Terraform et l’authentification AWS par OIDC pour la publication et le déploiement.
-5. Défini les contrôles de santé et la procédure de restauration de l’image précédente en cas d’échec.
-6. Intégré la CI Java dans Skill Exchange, projet réalisé en équipe.
+Prérequis : Java 21 et Docker avec Compose.
 
-## Parcours de livraison
+```bash
+(cd app && bash ./mvnw --batch-mode --no-transfer-progress verify)
+cp .env.example .env
+# Choisir un mot de passe PostgreSQL local dans .env
+# Les conteneurs utilisent le JAR compilé par l'étape précédente.
+docker compose --env-file .env -f deploy/compose.yaml up -d --build
+curl -fsS http://127.0.0.1:8080/actuator/health
+curl -fsS http://127.0.0.1:8080/api/tasks
+```
 
-`Code → tests et scans → image Docker validée → publication prévue sur ECR → déploiement prévu via Systems Manager → contrôle de santé → restauration si nécessaire`
+Pour arrêter les conteneurs sans effacer les données : `docker compose --env-file .env -f deploy/compose.yaml down`. Ne pas publier le fichier `.env` ni exécuter `down -v` si les données locales doivent être conservées.
 
-## Vérifications et limites
+## Portée du cloud
 
-La CI de l’application de référence a été exécutée avec succès. Les contrôles locaux et les tests simulés de déploiement ne constituent pas une preuve de déploiement AWS actif. La configuration cloud exige un environnement provisionné et des autorisations dédiées. Le rollback décrit concerne l’image applicative et ne restaure pas automatiquement les données PostgreSQL.
+Une architecture AWS avec Terraform, ECR, IAM/OIDC, EC2 et Systems Manager a été préparée dans le projet privé. La configuration liée à un compte AWS précis et les scripts de déploiement correspondants ne font pas partie de cette démonstration publique. Aucun déploiement AWS actif n'est revendiqué ici ; la restauration a été vérifiée en simulation.
 
-Le code source du PFA et les détails d’infrastructure ne sont pas publiés ici. Cette fiche rend le périmètre du projet consultable sans exposer la configuration privée.
-
-## Explorer mon portfolio
-
-- [Profil GitHub et projets publics](https://github.com/elassri538)
-- [Fiche détaillée du PFA](https://github.com/elassri538/elassri538/blob/main/projects/pfa-pipeline.md)
-- [Ma contribution DevOps à Skill Exchange](https://github.com/elassri538/elassri538/blob/main/projects/skill-exchange-devops.md)
-- [Cabinet médical conteneurisé](https://github.com/elassri538/cabinet-medical-docker)
+Les tests et les contrôles du workflow sont une preuve consultable dans l'onglet [Actions](https://github.com/elassri538/pfa-ci-cd-cloud-devops/actions), sous réserve de l'état de l'exécution la plus récente.

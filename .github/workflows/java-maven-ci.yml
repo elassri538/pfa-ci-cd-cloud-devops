@@ -1,0 +1,118 @@
+name: Java Maven CI
+
+on:
+  workflow_call:
+    inputs:
+      app-path:
+        description: Chemin relatif du contexte Docker contenant pom.xml (mvnw facultatif)
+        required: true
+        type: string
+      java-version:
+        description: Version du JDK Temurin compatible avec le projet
+        required: true
+        type: string
+      image-tag:
+        description: Tag Docker local de l'image validee
+        type: string
+        default: application:ci
+      export-image:
+        description: Exporter l'image seulement apres succes des tests et scans
+        type: boolean
+        default: false
+      artifact-name:
+        description: Nom unique de l'artefact dans ce run
+        type: string
+        default: validated-image
+    outputs:
+      image-artifact-id:
+        description: ID de l'artefact image.tar.gz (vide si export-image est false)
+        value: ${{ jobs.build.outputs.image-artifact-id }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Tests, Docker et securite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      image-artifact-id: ${{ steps.upload-image.outputs.artifact-id }}
+
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Detecter les secrets dans le depot
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_OFFLINE_SCAN: 'true'
+        with:
+          version: 'v0.75.0'
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          skip-dirs: ${{ format('.git,.cache,{0}/target,terraform/.terraform', inputs.app-path) }}
+          format: table
+          exit-code: '1'
+
+      - name: Installer Java
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: maven
+          cache-dependency-path: ${{ format('{0}/pom.xml', inputs.app-path) }}
+
+      - name: Compiler, tester et construire le JAR
+        working-directory: ${{ inputs.app-path }}
+        run: |
+          if [[ -f ./mvnw ]]; then
+            bash ./mvnw --batch-mode --no-transfer-progress clean verify
+          else
+            mvn --batch-mode --no-transfer-progress clean verify
+          fi
+
+      - name: Construire l'image Docker
+        env:
+          APP_PATH: ${{ inputs.app-path }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "$IMAGE_TAG" "$APP_PATH"
+
+      - name: Detecter les vulnerabilites de l'image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: 'v0.75.0'
+          skip-setup-trivy: 'true'
+          scan-type: image
+          image-ref: ${{ inputs.image-tag }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          format: table
+          exit-code: '1'
+          timeout: 10m
+
+      - name: Exporter l'image validee
+        if: inputs.export-image
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ inputs.image-tag }}
+        run: docker save "$IMAGE_TAG" | gzip > "${RUNNER_TEMP}/image.tar.gz"
+
+      - name: Transmettre l'image au job de publication
+        id: upload-image
+        if: inputs.export-image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

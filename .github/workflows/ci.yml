@@ -1,0 +1,19 @@
+name: Verify Tasks API
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: ./.github/workflows/java-maven-ci.yml
+    with:
+      app-path: app
+      java-version: '21'
+      image-tag: tasks-api:ci
+      export-image: false
